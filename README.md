@@ -1,27 +1,37 @@
 # ARES — current interactive demonstration
 
-**Aerial Reconnaissance Emergency Support System:** an ESP32-S3/OV7670 camera node and laptop ground station. IR hardware is nonworking, so temperature values are explicitly synthetic. Radar is a separate app/web system, not connected to the ESP32.
+**Aerial Reconnaissance Emergency Support System:** a camera node and a laptop ground station that tell responders whether a person is present. An ESP32-S3 with an OV7670 camera detects people on the chip itself (edge AI) and streams images over Wi-Fi; a 24 GHz radar reports presence and distance over Bluetooth; the laptop runs a second detector, fuses camera and radar, and shows everything on a web dashboard.
 
-Start with [TEAM_HANDOFF.md](TEAM_HANDOFF.md) for the original vision, decision history, component roles and verified implementation status. Follow [ACTION_PLAN.md](ACTION_PLAN.md) for the ordered phases, validation gates, evidence requirements and fallback decisions.
+**Pilot results (one participant, one room, 5 min):** on-device ESP32 F1 0.836 (58 ms per inference, 300 KB model) vs laptop YOLOX-Nano F1 0.860, 92% agreement (κ 0.844); fused F1 0.878, and 98% recall during a 30 s camera outage where camera-only fell to 0%. Full report: [docs/results/pilot-trial-2026-10-31.md](docs/results/pilot-trial-2026-10-31.md), figures in [docs/results/figures](docs/results/figures).
 
-## Current status
+## What is in this repository
 
-- USB identification confirmed an ESP32-S3 with 8 MB flash and 8 MB embedded PSRAM. The camera working sketch compiles with the recorded settings.
-- FastAPI, the React viewer, source-labelled recording/export and synthetic IR are implemented. A direct BLE connection authenticated and decoded 58 real radar reports; the backend subsequently streamed real radar into the dashboard.
-- Camera runtime/address, person detection, calibrated fusion and the 3D scene remain pending. No automatic fused person result is fabricated while the detector is absent.
-- The imminent camera setup is frontal and interactive; overhead aerial validation is deferred. LoRa, GPS, Raspberry Pi and multiple nodes are outside this demo.
-- Operator-selected condition profiles are planned. Numerical weights require labelled development/validation trials and separate held-out evaluation.
-- Synthetic IR retains persistent source labels and zero live human-presence weight. Actual radar reports are shown separately; presence-model/fusion calibration still require labelled real-data trials. RSSI/CSI and pose animation follow the core live pipeline.
+| Folder | Contents |
+|---|---|
+| [firmware/ares_node](firmware/ares_node) | ESP32-S3 firmware (C++/Arduino, `ares-node-0.4`): camera capture, on-device TFLite Micro person detection, JPEG web server (`/capture`, `/health`, `/colorbar`), mDNS `ares.local`, Wi-Fi self-recovery |
+| [ground_station](ground_station) | Laptop backend (Python/FastAPI): camera ingestion, YOLOX-Nano detection, radar BLE, fusion with six condition profiles, recording, guided trial, analysis and figure tools, 52 tests |
+| [web](web) | Dashboard (React/TypeScript): live camera with boxes, ESP32 vs laptop results, radar view, condition picker, illustrative 3D scene |
+| [docs](docs) | Results, validation evidence per component, hardware notes, setup |
+| [benchmarks](benchmarks) | Trial analyses and pipeline measurements (raw recordings with camera images are not committed) |
 
-See [ground-station setup](ground_station/README.md), [the source contract](docs/synthetic-ir-demo.md) and [backend validation](docs/validation/backend-2026-10-31.md). Use the project .venv and start-backend.cmd, then open http://127.0.0.1:8000. Build web/ first for a fresh checkout. No radar GPIO wiring or IR repair is required.
+## Models (both pre-trained, not trained by us)
 
-## Working firmware and setup
+| Where | Model | Size | Output | Runs with |
+|---|---|---|---|---|
+| ESP32-S3 | TensorFlow Lite Micro `person_detect` (MobileNet-style, int8, 96×96 grayscale) | 300 KB | person score per frame | TFLite Micro + ESP-NN (C++), 58 ms |
+| Laptop | YOLOX-Nano (COCO, person class) | 3.7 MB | boxes and count | ONNX Runtime (Python), ~19 ms |
 
-Use [firmware/ares_node/ares_node.ino](firmware/ares_node/ares_node.ino). Copy [wifi_secrets.example.h](firmware/ares_node/wifi_secrets.example.h) to `wifi_secrets.h` in that folder and edit the copy locally. Populated credentials, local CLI configuration, tool downloads and build outputs are ignored.
+Fusion is a rule-based weighted index (not a learned model); weights are provisional or literature priors and uncalibrated. The IR sensor is not working, so temperature values are synthetic, clearly labelled, and have zero weight in every result.
 
-See [CLI setup](docs/setup/arduino-cli.md), [identified board settings](docs/hardware/board-config.md) and [camera compile validation](docs/validation/camera-build-2026-10-31.md). The [supplied circuit image](docs/hardware/wiring-2026-10-31.png) is historical: it includes excluded LoRa and radar wiring that does not describe the current separate radar setup.
+## Run it
 
-The remaining design documents are [PLAN.md](PLAN.md) and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Planned models, performance targets and illustrative 3D views must not be presented as measured execution, accuracy or reconstructed geometry.
+1. **Firmware:** copy [wifi_secrets.example.h](firmware/ares_node/wifi_secrets.example.h) to `wifi_secrets.h`, set the 2.4 GHz hotspot, then compile/upload with the board settings in [docs/hardware/board-config.md](docs/hardware/board-config.md) (needs the `ESP_TF` 2.1.1 Arduino library; [CLI setup](docs/setup/arduino-cli.md)). The WROOM-1U needs its external antenna.
+2. **Backend and dashboard:** follow [ground_station/README.md](ground_station/README.md) (Python venv, `npm ci && npm run build` in `web/`, then `start-backend.cmd`) and open http://127.0.0.1:8000.
+3. **Trial and results:** `python -m ares.trial`, `python -m ares.analyse_trial`, `python -m ares.figures` (commands in the ground-station README).
+
+Status, phases and open items: [ACTION_PLAN.md](ACTION_PLAN.md). Background and decision history: [TEAM_HANDOFF.md](TEAM_HANDOFF.md), [PLAN.md](PLAN.md), [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+
+**Limitations:** pilot data only; the radar never reported an empty scene at factory sensitivity; energy figures are datasheet estimates; disaster profiles were exercised in a lab, not real disasters; the 3D view is illustrative, not a measured position. The [circuit image](docs/hardware/wiring-2026-10-31.png) is historical (includes excluded LoRa/radar wiring).
 
 ## Historical simulation material
 
