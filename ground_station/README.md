@@ -1,6 +1,6 @@
 # ARES laptop ground station
 
-Implemented: local FastAPI backend, React dashboard, direct radar BLE receiver/parser, explicit synthetic IR, source/status records and local session recording/export. Person detection, calibrated fusion and the 3D avatar are not implemented yet. The real camera path exists but awaits the ESP32 address/runtime validation.
+Implemented: local FastAPI backend, React dashboard, live ESP32 camera ingestion (with the node's on-device person score), laptop YOLOX-Nano person detection, direct radar BLE receiver/parser, provisional camera/radar fusion with six operator-selected condition profiles, explicit synthetic IR, an illustrative 3D scene, local session recording/export, and the guided-trial, analysis and figure tools used for the pilot results. Fusion weights are provisional or literature priors, not calibrated.
 
 ## Python environment
 
@@ -54,7 +54,7 @@ $env:ARES_RADAR_ENABLED = '1'
 .\start-backend.cmd
 ```
 
-Leave the camera variable unset when its address is unknown. An altered radar password can be supplied through the local ARES_RADAR_PASSWORD environment variable; never commit it. The manufacturer default is used otherwise. Environment variables are read at process startup; UI configuration is session-local, not a persistent settings file.
+Other optional variables: `ARES_CAMERA_INTERVAL` (seconds between fetches, default 0.5), `ARES_DETECTOR=0` (disable the laptop detector), `ARES_DETECTOR_THRESHOLD` (default 0.35) and `ARES_DETECTOR_PROFILE=laptop|pi5_emulated`. Leave the camera variable unset when its address is unknown. An altered radar password can be supplied through the local ARES_RADAR_PASSWORD environment variable; never commit it. The manufacturer default is used otherwise. Environment variables are read at process startup; UI configuration is session-local, not a persistent settings file.
 
 ## Inputs and outputs
 
@@ -62,7 +62,9 @@ Leave the camera variable unset when its address is unknown. An altered radar pa
 - Radar: direct laptop BLE, permission acknowledgement, bounded notification/report parsing, timestamps, stale states and retry. Known-address discovery also works when advertisements omit a name. No threshold or firmware changes are made.
 - IR: seeded laptop fixtures with permanent SYNTHETIC source, UNAVAILABLE physical hardware and false live-fusion eligibility. Scenario controls are independent of the selected visibility profile.
 - Global mode: MIXED when at least one fresh hardware source exists alongside synthetic IR, otherwise SIMULATION. Individual missing inputs remain unavailable.
-- Profiles: provisional example clear/reduced-visibility weights for configuration/transport checks. They are not calibrated and no fused person score is produced while the detector is missing.
+- Detection: YOLOX-Nano (`models/yolox_nano.onnx`, Apache-2.0) runs on each new frame on the laptop CPU (ONNX Runtime). The ESP32's own TFLite Micro person score arrives in the frame's `X-Ares-Person-*` headers and is shown beside it, labelled ESP32; it is not fused because it sees the same frame.
+- Fusion: camera score and radar presence are combined by operator-profile weights with missing-input renormalisation, coverage reporting, hysteresis and persistence. The index is not a probability.
+- Profiles: clear and reduced_visibility (provisional) plus fire_no_smoke, fire_smoke, flood and earthquake (literature priors, see docs/RESULTS_GUIDE.md section 4). While IR is synthetic its prior weight is applied as 0.
 
 ## API
 
@@ -70,7 +72,7 @@ Leave the camera variable unset when its address is unknown. An altered radar pa
 - GET /api/camera/frame: latest fresh actual JPEG, or HTTP 503; response includes its frame ID and receive-time basis.
 - POST /api/config/camera: camera URL or null.
 - POST /api/config/ir: scenario baseline, warm_target, hot_background or unavailable.
-- POST /api/config/profile: clear or reduced_visibility; acknowledged local profile/version.
+- POST /api/config/profile: clear, reduced_visibility, fire_no_smoke, fire_smoke, flood or earthquake; returns prior and applied weights.
 - POST /api/radar/scan and /api/config/radar: discovery and explicit selected-device connection.
 - POST /api/recording/start and /stop: capture local sessions.
 - GET /api/recordings and /api/recordings/{id}/events: manifests and JSONL download marked REPLAY.
@@ -94,6 +96,17 @@ Or from ground_station/ with the project interpreter:
 ..\.venv\Scripts\python.exe -m ares.radar_ble scan --timeout 8
 ..\.venv\Scripts\python.exe -m ares.radar_ble listen --address <actual-address> --duration 10
 ```
+
+Guided trial and paper results (backend running, sensors connected):
+
+```powershell
+..\.venv\Scripts\python.exe -m ares.trial --countdown-s 20 --label live5min   # spoken 10-step protocol
+..\.venv\Scripts\python.exe -m ares.analyse_trial ..\benchmarks\trials\<folder>  # results.md / results.json
+..\.venv\Scripts\python.exe -m ares.figures ..\benchmarks\trials\<folder>        # docs/results/figures
+..\.venv\Scripts\python.exe -m ares.measure --duration 60 --clients 4           # pipeline rate/latency
+```
+
+Analysis and figures read the raw recording in benchmarks/sessions, which is not committed (it includes camera images).
 
 Do not run the BLE listener and backend connection against the same radar simultaneously. The receiver needs an actual powered sensor and local Bluetooth access; the automated protocol/API tests use declared fixtures and do not establish physical detection accuracy.
 
