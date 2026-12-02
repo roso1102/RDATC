@@ -1,0 +1,267 @@
+<title>ARES Wiring</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: one reading column; diagram and tables scroll sideways inside their own boxes. Bench-sheet look: blue-grey paper, wire colours by bus. */
+:root {
+  --bg: #f5f7f9; --surface: #ffffff; --fg: #18212b; --muted: #5b6875; --line: #d5dde5;
+  --board: #e9eef4; --module: #ffffff; --accent: #1f5fa8;
+  --uart: #1f6fd1; --i2s: #8a3fc0; --spi: #0d8a7a; --pi: #0d8a7a;
+  --v33: #c8332b; --v5: #d9770b; --gnd: #3b4652; --nc: #9aa5b1;
+  --warn-bg: #fff4e5; --warn-fg: #7a4304;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11171d; --surface: #182029; --fg: #e6edf3; --muted: #9aa8b5; --line: #2c3742;
+  --board: #1f2a35; --module: #18212b; --accent: #7fb2ee;
+  --uart: #5fa2f0; --i2s: #c08af0; --spi: #3cc7b3; --pi: #3cc7b3;
+  --v33: #f0736b; --v5: #f2a44c; --gnd: #aab6c2; --nc: #6b7784;
+  --warn-bg: #2e2312; --warn-fg: #f2c27a; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #11171d; --surface: #182029; --fg: #e6edf3; --muted: #9aa8b5; --line: #2c3742;
+  --board: #1f2a35; --module: #18212b; --accent: #7fb2ee;
+  --uart: #5fa2f0; --i2s: #c08af0; --spi: #3cc7b3; --pi: #3cc7b3;
+  --v33: #f0736b; --v5: #f2a44c; --gnd: #aab6c2; --nc: #6b7784;
+  --warn-bg: #2e2312; --warn-fg: #f2c27a; color-scheme: dark; }
+
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 28px; }
+h1, h2 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: 1.9rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.2rem; }
+p { margin: 0; max-width: 70ch; }
+.lede { color: var(--muted); }
+.eyebrow { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+header { display: grid; gap: 8px; }
+section { display: grid; gap: 12px; min-width: 0; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 0.85rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 22px; height: 4px; border-radius: 2px; display: inline-block; }
+.sw.dot { width: 12px; height: 12px; border-radius: 6px; }
+
+.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; padding: 12px; }
+.diagram svg { display: block; width: 100%; min-width: 1060px; height: auto; }
+svg text { font-family: var(--font-mono); fill: var(--fg); }
+.board { fill: var(--board); stroke: var(--line); stroke-width: 1.5; }
+.module { fill: var(--module); stroke: var(--line); stroke-width: 1.5; }
+.btitle { font-family: var(--font-display); font-weight: 700; font-size: 14px; }
+.bsub { font-size: 11px; fill: var(--muted); }
+.pin { font-size: 12px; }
+.gpio { font-size: 12px; font-weight: 600; }
+.note { font-size: 11px; fill: var(--muted); }
+.buslabel, .linklabel { font-size: 12px; fill: var(--muted); }
+.linklabel { fill: var(--accent); font-weight: 600; }
+.w { stroke-width: 2.2; }
+.dot { stroke: none; }
+.w.uart { stroke: var(--uart); } .dot.uart { fill: var(--uart); }
+.w.i2s { stroke: var(--i2s); } .dot.i2s { fill: var(--i2s); }
+.w.spi, .w.pi { stroke: var(--spi); } .dot.spi, .dot.pi { fill: var(--spi); }
+.w.pw3 { stroke: var(--v33); } .dot.pw3 { fill: var(--v33); }
+.w.pwg { stroke: var(--gnd); } .dot.pwg { fill: var(--gnd); }
+.stub { stroke: var(--muted); stroke-width: 1.5; }
+.pill { stroke: none; }
+.p33 { fill: var(--v33); } .p5 { fill: var(--v5); } .pg { fill: var(--gnd); } .pnc { fill: var(--nc); }
+.pilltxt { font-size: 10.5px; font-weight: 600; fill: var(--bg); }
+.bus { stroke: var(--fg); stroke-width: 6; opacity: 0.55; }
+.wifi { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 7 6; fill: none; }
+.arrowhead { fill: var(--accent); }
+.ant { stroke: var(--fg); stroke-width: 2; fill: none; }
+.wave { stroke: var(--accent); stroke-width: 2; fill: none; opacity: 0.8; }
+
+.tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 20px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 10px; min-width: 0; align-content: start; }
+.card h3 { font-family: var(--font-display); font-size: 1rem; margin: 0; }
+.card .sub { color: var(--muted); font-size: 0.85rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 600; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+td.m, td .m { font-family: var(--font-mono); }
+.group td { background: var(--board); font-weight: 600; font-family: var(--font-display); }
+.tag { font-family: var(--font-mono); font-size: 0.78rem; font-weight: 600; padding: 1px 8px; border-radius: 9px; color: var(--bg); white-space: nowrap; }
+.t33 { background: var(--v33); } .t5 { background: var(--v5); } .tg { background: var(--gnd); } .tnc { background: var(--nc); }
+.flag { color: var(--v33); font-weight: 600; }
+
+.rules { background: var(--warn-bg); color: var(--warn-fg); border-radius: 10px; padding: 14px 18px; }
+.rules ul { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.order ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; max-width: 75ch; }
+footer { color: var(--muted); font-size: 0.85rem; }
+</style>
+
+<div class="wrap">
+<header>
+  <div class="eyebrow">ARES · hardware · wiring v2 · 2 Dec 2026</div>
+  <h1>ARES wiring</h1>
+  <p class="lede">Every connection between the sensors, the two ESP32 boards and the Raspberry Pi. Camera frames go over Wi-Fi; radar, mic, GPS and device data go over LoRa.</p>
+</header>
+
+<section class="rules" aria-label="Before you power anything">
+  <strong>Before you power anything</strong>
+  <ul>
+    <li>Never power an SX1262 without its antenna fitted.</li>
+    <li>SX1262, OV7670 and INMP441 are 3.3 V only. Never connect them to 5 V.</li>
+    <li>The ISC-SX1262-B is a surface-mount module: solder it to a breakout board before using jumper wires. It is static-sensitive.</li>
+    <li>Disconnect the MLX90614 IR sensor and any old radar or LoRa wires from the ESP32-S3.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="diag">
+  <h2 id="diag">Connection diagram</h2>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--uart)"></i>UART</span>
+    <span><i class="sw" style="background:var(--i2s)"></i>I2S (mic)</span>
+    <span><i class="sw" style="background:var(--spi)"></i>SPI + control (LoRa)</span>
+    <span><i class="sw dot" style="background:var(--v33)"></i>to 3V3 pin</span>
+    <span><i class="sw dot" style="background:var(--v5)"></i>to 5V pin</span>
+    <span><i class="sw dot" style="background:var(--gnd)"></i>to GND pin</span>
+    <span><i class="sw dot" style="background:var(--nc)"></i>not connected</span>
+  </div>
+  <div class="diagram"><svg viewBox="0 0 1360 900" role="img" aria-labelledby="dtitle" xmlns="http://www.w3.org/2000/svg"><title id="dtitle">ARES wiring: OV7670 to ESP32-S3; radar, GPS, mic and SX1262 #1 to ESP32-C6; SX1262 #2 to Raspberry Pi 4</title><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arrowhead" d="M0 0 L10 5 L0 10 z"/></marker></defs><rect class="board" x="20" y="40" width="190" height="110" rx="6"/><text class="btitle" x="115.0" y="60" text-anchor="middle">OV7670 camera</text><text class="bsub" x="115.0" y="76" text-anchor="middle">3.3 V only</text><rect class="board" x="370" y="40" width="170" height="110" rx="6"/><text class="btitle" x="455.0" y="60" text-anchor="middle">ESP32-S3</text><text class="bsub" x="455.0" y="76" text-anchor="middle">vision node</text><text class="note" x="455.0" y="132" text-anchor="middle">USB-C power</text><line class="bus" x1="210" y1="95" x2="370" y2="95"/><text class="buslabel" x="290.0" y="89" text-anchor="middle">18 wires · table 1</text><path class="wifi" d="M540 95 L1170 95" marker-end="url(#arrow)"/><text class="linklabel" x="855.0" y="89" text-anchor="middle">Wi-Fi · phone hotspot (2.4 GHz) · camera frames (~30 KB each)</text><rect class="board" x="370" y="260" width="170" height="630" rx="6"/><text class="btitle" x="455.0" y="280" text-anchor="middle">ESP32-C6</text><text class="bsub" x="455.0" y="296" text-anchor="middle">sensor hub</text><rect class="module" x="20" y="300" width="190" height="178" rx="6"/><text class="btitle" x="115.0" y="320" text-anchor="middle">LD2410C radar</text><text class="bsub" x="115.0" y="336" text-anchor="middle">UART · 256000 baud</text><text class="pin" x="200" y="362" text-anchor="end">VCC</text><line class="stub" x1="212" y1="358" x2="224" y2="358"/><rect class="pill p5" x="224" y="349" width="34" height="18" rx="9"/><text class="pilltxt" x="241.0" y="362" text-anchor="middle">5V</text><text class="pin" x="200" y="388" text-anchor="end">GND</text><line class="stub" x1="212" y1="384" x2="224" y2="384"/><rect class="pill pg" x="224" y="375" width="34" height="18" rx="9"/><text class="pilltxt" x="241.0" y="388" text-anchor="middle">GND</text><text class="pin" x="200" y="414" text-anchor="end">TX</text><line class="w uart" x1="210" y1="410" x2="370" y2="410"/><circle class="dot uart" cx="210" cy="410" r="3"/><circle class="dot uart" cx="370" cy="410" r="3"/><text class="gpio" x="380" y="414" text-anchor="start">GPIO 0</text><text class="pin" x="200" y="440" text-anchor="end">RX</text><line class="w uart" x1="210" y1="436" x2="370" y2="436"/><circle class="dot uart" cx="210" cy="436" r="3"/><circle class="dot uart" cx="370" cy="436" r="3"/><text class="gpio" x="380" y="440" text-anchor="start">GPIO 5</text><text class="pin" x="200" y="466" text-anchor="end">OUT</text><line class="stub" x1="212" y1="462" x2="224" y2="462"/><rect class="pill pnc" x="224" y="453" width="28" height="18" rx="9"/><text class="pilltxt" x="238.0" y="466" text-anchor="middle">n/c</text><rect class="module" x="20" y="496" width="190" height="152" rx="6"/><text class="btitle" x="115.0" y="516" text-anchor="middle">NEO-6M GPS</text><text class="bsub" x="115.0" y="532" text-anchor="middle">UART · 9600 baud</text><text class="pin" x="200" y="558" text-anchor="end">VCC</text><line class="stub" x1="212" y1="554" x2="224" y2="554"/><rect class="pill p5" x="224" y="545" width="34" height="18" rx="9"/><text class="pilltxt" x="241.0" y="558" text-anchor="middle">5V</text><text class="pin" x="200" y="584" text-anchor="end">GND</text><line class="stub" x1="212" y1="580" x2="224" y2="580"/><rect class="pill pg" x="224" y="571" width="34" height="18" rx="9"/><text class="pilltxt" x="241.0" y="584" text-anchor="middle">GND</text><text class="pin" x="200" y="610" text-anchor="end">TX</text><line class="w uart" x1="210" y1="606" x2="370" y2="606"/><circle class="dot uart" cx="210" cy="606" r="3"/><circle class="dot uart" cx="370" cy="606" r="3"/><text class="gpio" x="380" y="610" text-anchor="start">GPIO 1</text><text class="pin" x="200" y="636" text-anchor="end">RX</text><line class="stub" x1="212" y1="632" x2="224" y2="632"/><rect class="pill pnc" x="224" y="623" width="28" height="18" rx="9"/><text class="pilltxt" x="238.0" y="636" text-anchor="middle">n/c</text><rect class="module" x="20" y="666" width="190" height="204" rx="6"/><text class="btitle" x="115.0" y="686" text-anchor="middle">INMP441 mic</text><text class="bsub" x="115.0" y="702" text-anchor="middle">I2S · 16 kHz</text><text class="pin" x="200" y="728" text-anchor="end">VDD</text><line class="stub" x1="212" y1="724" x2="224" y2="724"/><rect class="pill p33" x="224" y="715" width="34" height="18" rx="9"/><text class="pilltxt" x="241.0" y="728" text-anchor="middle">3V3</text><text class="pin" x="200" y="754" text-anchor="end">GND</text><line class="stub" x1="212" y1="750" x2="224" y2="750"/><rect class="pill pg" x="224" y="741" width="34" height="18" rx="9"/><text class="pilltxt" x="241.0" y="754" text-anchor="middle">GND</text><text class="pin" x="200" y="780" text-anchor="end">L/R</text><line class="stub" x1="212" y1="776" x2="224" y2="776"/><rect class="pill pg" x="224" y="767" width="34" height="18" rx="9"/><text class="pilltxt" x="241.0" y="780" text-anchor="middle">GND</text><text class="pin" x="200" y="806" text-anchor="end">SCK</text><line class="w i2s" x1="210" y1="802" x2="370" y2="802"/><circle class="dot i2s" cx="210" cy="802" r="3"/><circle class="dot i2s" cx="370" cy="802" r="3"/><text class="gpio" x="380" y="806" text-anchor="start">GPIO 10</text><text class="pin" x="200" y="832" text-anchor="end">WS</text><line class="w i2s" x1="210" y1="828" x2="370" y2="828"/><circle class="dot i2s" cx="210" cy="828" r="3"/><circle class="dot i2s" cx="370" cy="828" r="3"/><text class="gpio" x="380" y="832" text-anchor="start">GPIO 11</text><text class="pin" x="200" y="858" text-anchor="end">SD</text><line class="w i2s" x1="210" y1="854" x2="370" y2="854"/><circle class="dot i2s" cx="210" cy="854" r="3"/><circle class="dot i2s" cx="370" cy="854" r="3"/><text class="gpio" x="380" y="858" text-anchor="start">GPIO 3</text><text class="note" x="455.0" y="882" text-anchor="middle">USB-C power</text><text class="note" x="455.0" y="864" text-anchor="middle">3V3 · 5V · GND pins</text><rect class="module" x="680" y="300" width="140" height="334" rx="6"/><text class="btitle" x="750.0" y="320" text-anchor="middle">SX1262 #1</text><text class="bsub" x="750.0" y="336" text-anchor="middle">ISC-SX1262-B · sender</text><rect class="module" x="960" y="300" width="140" height="334" rx="6"/><text class="btitle" x="1030.0" y="320" text-anchor="middle">SX1262 #2</text><text class="bsub" x="1030.0" y="336" text-anchor="middle">ISC-SX1262-B · receiver</text><rect class="board" x="1170" y="40" width="170" height="614" rx="6"/><text class="btitle" x="1255.0" y="60" text-anchor="middle">Raspberry Pi 4</text><text class="bsub" x="1255.0" y="76" text-anchor="middle">ground station</text><text class="note" x="1255.0" y="132" text-anchor="middle">USB-C 5 V 3 A</text><text class="note" x="1180" y="336" text-anchor="start">header pin · signal</text><text class="pin" x="690" y="362" text-anchor="start">3.3V</text><text class="pin" x="1090" y="362" text-anchor="end">3.3V</text><line class="stub" x1="678" y1="358" x2="666" y2="358"/><rect class="pill p33" x="632" y="349" width="34" height="18" rx="9"/><text class="pilltxt" x="649.0" y="362" text-anchor="middle">3V3</text><line class="w pw3" x1="1100" y1="358" x2="1170" y2="358"/><circle class="dot pw3" cx="1100" cy="358" r="3"/><circle class="dot pw3" cx="1170" cy="358" r="3"/><text class="gpio" x="1180" y="362" text-anchor="start">1 · 3V3</text><text class="pin" x="690" y="388" text-anchor="start">GND</text><text class="pin" x="1090" y="388" text-anchor="end">GND</text><line class="stub" x1="678" y1="384" x2="666" y2="384"/><rect class="pill pg" x="632" y="375" width="34" height="18" rx="9"/><text class="pilltxt" x="649.0" y="388" text-anchor="middle">GND</text><line class="w pwg" x1="1100" y1="384" x2="1170" y2="384"/><circle class="dot pwg" cx="1100" cy="384" r="3"/><circle class="dot pwg" cx="1170" cy="384" r="3"/><text class="gpio" x="1180" y="388" text-anchor="start">6 · GND</text><text class="pin" x="690" y="414" text-anchor="start">SCK</text><text class="pin" x="1090" y="414" text-anchor="end">SCK</text><line class="w spi" x1="540" y1="410" x2="680" y2="410"/><circle class="dot spi" cx="540" cy="410" r="3"/><circle class="dot spi" cx="680" cy="410" r="3"/><text class="gpio" x="530" y="414" text-anchor="end">GPIO 6</text><line class="w pi" x1="1100" y1="410" x2="1170" y2="410"/><circle class="dot pi" cx="1100" cy="410" r="3"/><circle class="dot pi" cx="1170" cy="410" r="3"/><text class="gpio" x="1180" y="414" text-anchor="start">23 · SCLK</text><text class="pin" x="690" y="440" text-anchor="start">MOSI</text><text class="pin" x="1090" y="440" text-anchor="end">MOSI</text><line class="w spi" x1="540" y1="436" x2="680" y2="436"/><circle class="dot spi" cx="540" cy="436" r="3"/><circle class="dot spi" cx="680" cy="436" r="3"/><text class="gpio" x="530" y="440" text-anchor="end">GPIO 7</text><line class="w pi" x1="1100" y1="436" x2="1170" y2="436"/><circle class="dot pi" cx="1100" cy="436" r="3"/><circle class="dot pi" cx="1170" cy="436" r="3"/><text class="gpio" x="1180" y="440" text-anchor="start">19 · MOSI</text><text class="pin" x="690" y="466" text-anchor="start">MISO</text><text class="pin" x="1090" y="466" text-anchor="end">MISO</text><line class="w spi" x1="540" y1="462" x2="680" y2="462"/><circle class="dot spi" cx="540" cy="462" r="3"/><circle class="dot spi" cx="680" cy="462" r="3"/><text class="gpio" x="530" y="466" text-anchor="end">GPIO 2</text><line class="w pi" x1="1100" y1="462" x2="1170" y2="462"/><circle class="dot pi" cx="1100" cy="462" r="3"/><circle class="dot pi" cx="1170" cy="462" r="3"/><text class="gpio" x="1180" y="466" text-anchor="start">21 · MISO</text><text class="pin" x="690" y="492" text-anchor="start">NSS</text><text class="pin" x="1090" y="492" text-anchor="end">NSS</text><line class="w spi" x1="540" y1="488" x2="680" y2="488"/><circle class="dot spi" cx="540" cy="488" r="3"/><circle class="dot spi" cx="680" cy="488" r="3"/><text class="gpio" x="530" y="492" text-anchor="end">GPIO 18</text><line class="w pi" x1="1100" y1="488" x2="1170" y2="488"/><circle class="dot pi" cx="1100" cy="488" r="3"/><circle class="dot pi" cx="1170" cy="488" r="3"/><text class="gpio" x="1180" y="492" text-anchor="start">24 · CE0</text><text class="pin" x="690" y="518" text-anchor="start">RESET</text><text class="pin" x="1090" y="518" text-anchor="end">RESET</text><line class="w spi" x1="540" y1="514" x2="680" y2="514"/><circle class="dot spi" cx="540" cy="514" r="3"/><circle class="dot spi" cx="680" cy="514" r="3"/><text class="gpio" x="530" y="518" text-anchor="end">GPIO 19</text><line class="w pi" x1="1100" y1="514" x2="1170" y2="514"/><circle class="dot pi" cx="1100" cy="514" r="3"/><circle class="dot pi" cx="1170" cy="514" r="3"/><text class="gpio" x="1180" y="518" text-anchor="start">15 · GPIO22</text><text class="pin" x="690" y="544" text-anchor="start">BUSY</text><text class="pin" x="1090" y="544" text-anchor="end">BUSY</text><line class="w spi" x1="540" y1="540" x2="680" y2="540"/><circle class="dot spi" cx="540" cy="540" r="3"/><circle class="dot spi" cx="680" cy="540" r="3"/><text class="gpio" x="530" y="544" text-anchor="end">GPIO 20</text><line class="w pi" x1="1100" y1="540" x2="1170" y2="540"/><circle class="dot pi" cx="1100" cy="540" r="3"/><circle class="dot pi" cx="1170" cy="540" r="3"/><text class="gpio" x="1180" y="544" text-anchor="start">16 · GPIO23</text><text class="pin" x="690" y="570" text-anchor="start">DIO1</text><text class="pin" x="1090" y="570" text-anchor="end">DIO1</text><line class="w spi" x1="540" y1="566" x2="680" y2="566"/><circle class="dot spi" cx="540" cy="566" r="3"/><circle class="dot spi" cx="680" cy="566" r="3"/><text class="gpio" x="530" y="570" text-anchor="end">GPIO 21</text><line class="w pi" x1="1100" y1="566" x2="1170" y2="566"/><circle class="dot pi" cx="1100" cy="566" r="3"/><circle class="dot pi" cx="1170" cy="566" r="3"/><text class="gpio" x="1180" y="570" text-anchor="start">18 · GPIO24</text><text class="pin" x="690" y="596" text-anchor="start">TXEN</text><text class="pin" x="1090" y="596" text-anchor="end">TXEN</text><line class="w spi" x1="540" y1="592" x2="680" y2="592"/><circle class="dot spi" cx="540" cy="592" r="3"/><circle class="dot spi" cx="680" cy="592" r="3"/><text class="gpio" x="530" y="596" text-anchor="end">GPIO 22</text><line class="w pi" x1="1100" y1="592" x2="1170" y2="592"/><circle class="dot pi" cx="1100" cy="592" r="3"/><circle class="dot pi" cx="1170" cy="592" r="3"/><text class="gpio" x="1180" y="596" text-anchor="start">22 · GPIO25</text><text class="pin" x="690" y="622" text-anchor="start">RXEN</text><text class="pin" x="1090" y="622" text-anchor="end">RXEN</text><line class="w spi" x1="540" y1="618" x2="680" y2="618"/><circle class="dot spi" cx="540" cy="618" r="3"/><circle class="dot spi" cx="680" cy="618" r="3"/><text class="gpio" x="530" y="622" text-anchor="end">GPIO 23</text><line class="w pi" x1="1100" y1="618" x2="1170" y2="618"/><circle class="dot pi" cx="1100" cy="618" r="3"/><circle class="dot pi" cx="1170" cy="618" r="3"/><text class="gpio" x="1180" y="622" text-anchor="start">13 · GPIO27</text><line class="ant" x1="820" y1="320" x2="838" y2="320"/><line class="ant" x1="838" y1="320" x2="838" y2="280"/><path class="ant" d="M830 280 L838 292 L846 280"/><line class="ant" x1="960" y1="320" x2="942" y2="320"/><line class="ant" x1="942" y1="320" x2="942" y2="280"/><path class="ant" d="M934 280 L942 292 L950 280"/><path class="wave" d="M848 278.0 A10 10 0 0 1 848 294.0"/><path class="wave" d="M932 278.0 A10 10 0 0 0 932 294.0"/><path class="wave" d="M856 271.6 A18 18 0 0 1 856 300.4"/><path class="wave" d="M924 271.6 A18 18 0 0 0 924 300.4"/><path class="wave" d="M864 265.2 A26 26 0 0 1 864 306.8"/><path class="wave" d="M916 265.2 A26 26 0 0 0 916 306.8"/><text class="linklabel" x="890.0" y="264" text-anchor="middle">LoRa</text><text class="note" x="890.0" y="280" text-anchor="middle">865–867 MHz</text><text class="note" x="890.0" y="328" text-anchor="middle">~40 B per second</text><text class="note" x="890.0" y="344" text-anchor="middle">+ on events</text><text class="note" x="838" y="272" text-anchor="middle">ANT</text><text class="note" x="942" y="272" text-anchor="middle">ANT</text></svg></div>
+  <p class="lede">Coloured pills mean "connect to that power pin on the same board" (the ESP32-C6's own 3V3, 5V or GND). Pi header numbers are physical pin numbers; pin 1 has the square pad, at the end nearest the SD card.</p>
+</section>
+
+<section aria-labelledby="tbl">
+  <h2 id="tbl">Pin connection tables</h2>
+  <div class="tables">
+
+    <div class="card">
+      <h3>1 · OV7670 camera → ESP32-S3</h3>
+      <div class="sub">Unchanged from the current firmware. 18 wires.</div>
+      <div class="scroll"><table>
+        <thead><tr><th>OV7670</th><th>ESP32-S3</th><th>OV7670</th><th>ESP32-S3</th></tr></thead>
+        <tbody>
+          <tr><td class="m">3V3</td><td><span class="tag t33">3V3</span></td><td class="m">D7</td><td class="m">GPIO 16</td></tr>
+          <tr><td class="m">GND</td><td><span class="tag tg">GND</span></td><td class="m">D6</td><td class="m">GPIO 17</td></tr>
+          <tr><td class="m">SIOC / SCL</td><td class="m">GPIO 5</td><td class="m">D5</td><td class="m">GPIO 18</td></tr>
+          <tr><td class="m">SIOD / SDA</td><td class="m">GPIO 4</td><td class="m flag">D4 ⚠</td><td class="m flag">GPIO 12</td></tr>
+          <tr><td class="m">VSYNC</td><td class="m">GPIO 6</td><td class="m">D3</td><td class="m">GPIO 11</td></tr>
+          <tr><td class="m">HREF</td><td class="m">GPIO 7</td><td class="m flag">D2 ⚠</td><td class="m flag">GPIO 10</td></tr>
+          <tr><td class="m">PCLK</td><td class="m">GPIO 13</td><td class="m">D1</td><td class="m">GPIO 9</td></tr>
+          <tr><td class="m">XCLK</td><td class="m">GPIO 15</td><td class="m">D0</td><td class="m">GPIO 8</td></tr>
+          <tr><td class="m">RESET</td><td><span class="tag t33">3V3</span></td><td class="m">PWDN</td><td><span class="tag tg">GND</span></td></tr>
+        </tbody>
+      </table></div>
+      <div class="sub">⚠ D2 and D4 were stuck low on 31 Oct: re-seat or replace these two jumpers. Add 4.7 kΩ pull-ups from SDA and SCL to 3V3 if the camera board has none.</div>
+    </div>
+
+    <div class="card">
+      <h3>2 · Radar, GPS and mic → ESP32-C6</h3>
+      <div class="sub">Radar on UART1 (256000 baud), GPS on UART0 (9600 baud), mic on I2S.</div>
+      <div class="scroll"><table>
+        <thead><tr><th>Part pin</th><th>ESP32-C6</th><th>Note</th></tr></thead>
+        <tbody>
+          <tr class="group"><td colspan="3">LD2410C radar</td></tr>
+          <tr><td class="m">VCC</td><td><span class="tag t5">5V</span></td><td></td></tr>
+          <tr><td class="m">GND</td><td><span class="tag tg">GND</span></td><td></td></tr>
+          <tr><td class="m">TX</td><td class="m">GPIO 0</td><td>C6 receives reports</td></tr>
+          <tr><td class="m">RX</td><td class="m">GPIO 5</td><td>C6 sends settings</td></tr>
+          <tr><td class="m">OUT</td><td><span class="tag tnc">n/c</span></td><td></td></tr>
+          <tr class="group"><td colspan="3">NEO-6M GPS</td></tr>
+          <tr><td class="m">VCC</td><td><span class="tag t5">5V</span></td><td>Board has its own regulator</td></tr>
+          <tr><td class="m">GND</td><td><span class="tag tg">GND</span></td><td></td></tr>
+          <tr><td class="m">TX</td><td class="m">GPIO 1</td><td>C6 receives position/time</td></tr>
+          <tr><td class="m">RX</td><td><span class="tag tnc">n/c</span></td><td>Default 1 Hz output is enough</td></tr>
+          <tr class="group"><td colspan="3">INMP441 mic</td></tr>
+          <tr><td class="m">VDD</td><td><span class="tag t33">3V3</span></td><td>Never 5 V</td></tr>
+          <tr><td class="m">GND</td><td><span class="tag tg">GND</span></td><td></td></tr>
+          <tr><td class="m">L/R</td><td><span class="tag tg">GND</span></td><td>Left channel</td></tr>
+          <tr><td class="m">SCK</td><td class="m">GPIO 10</td><td>Bit clock</td></tr>
+          <tr><td class="m">WS</td><td class="m">GPIO 11</td><td>Word select</td></tr>
+          <tr><td class="m">SD</td><td class="m">GPIO 3</td><td>Audio data</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h3>3 · SX1262 #1 → ESP32-C6 (sender)</h3>
+      <div class="sub">Indiesemic ISC-SX1262-B, pin numbers from datasheet V0.1 table 4.</div>
+      <div class="scroll"><table>
+        <thead><tr><th>Module pin</th><th>Name</th><th>ESP32-C6</th></tr></thead>
+        <tbody>
+          <tr><td class="m">3</td><td class="m">3.3V</td><td><span class="tag t33">3V3</span></td></tr>
+          <tr><td class="m">2, 9, 16</td><td class="m">GND</td><td><span class="tag tg">GND</span></td></tr>
+          <tr><td class="m">12</td><td class="m">SCK</td><td class="m">GPIO 6</td></tr>
+          <tr><td class="m">14</td><td class="m">MOSI</td><td class="m">GPIO 7</td></tr>
+          <tr><td class="m">13</td><td class="m">MISO</td><td class="m">GPIO 2</td></tr>
+          <tr><td class="m">15</td><td class="m">NSS</td><td class="m">GPIO 18</td></tr>
+          <tr><td class="m">4</td><td class="m">RESET</td><td class="m">GPIO 19</td></tr>
+          <tr><td class="m">10</td><td class="m">BUSY</td><td class="m">GPIO 20</td></tr>
+          <tr><td class="m">6</td><td class="m">DIO1</td><td class="m">GPIO 21</td></tr>
+          <tr><td class="m">5</td><td class="m">TXEN</td><td class="m">GPIO 22</td></tr>
+          <tr><td class="m">11</td><td class="m">RXEN</td><td class="m">GPIO 23</td></tr>
+          <tr><td class="m">7, 8</td><td class="m">DIO2, DIO3</td><td><span class="tag tnc">n/c</span></td></tr>
+          <tr><td class="m">1</td><td class="m">ANT</td><td>868 MHz antenna</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h3>4 · SX1262 #2 → Raspberry Pi 4 (receiver)</h3>
+      <div class="sub">40-pin header, SPI0. Turn on SPI first (plan step 2.8).</div>
+      <div class="scroll"><table>
+        <thead><tr><th>Module pin</th><th>Name</th><th>Pi header pin</th><th>Pi signal</th></tr></thead>
+        <tbody>
+          <tr><td class="m">3</td><td class="m">3.3V</td><td class="m">1</td><td><span class="tag t33">3V3</span></td></tr>
+          <tr><td class="m">2, 9, 16</td><td class="m">GND</td><td class="m">6</td><td><span class="tag tg">GND</span></td></tr>
+          <tr><td class="m">12</td><td class="m">SCK</td><td class="m">23</td><td class="m">GPIO 11 · SCLK</td></tr>
+          <tr><td class="m">14</td><td class="m">MOSI</td><td class="m">19</td><td class="m">GPIO 10 · MOSI</td></tr>
+          <tr><td class="m">13</td><td class="m">MISO</td><td class="m">21</td><td class="m">GPIO 9 · MISO</td></tr>
+          <tr><td class="m">15</td><td class="m">NSS</td><td class="m">24</td><td class="m">GPIO 8 · CE0</td></tr>
+          <tr><td class="m">4</td><td class="m">RESET</td><td class="m">15</td><td class="m">GPIO 22</td></tr>
+          <tr><td class="m">10</td><td class="m">BUSY</td><td class="m">16</td><td class="m">GPIO 23</td></tr>
+          <tr><td class="m">6</td><td class="m">DIO1</td><td class="m">18</td><td class="m">GPIO 24</td></tr>
+          <tr><td class="m">5</td><td class="m">TXEN</td><td class="m">22</td><td class="m">GPIO 25</td></tr>
+          <tr><td class="m">11</td><td class="m">RXEN</td><td class="m">13</td><td class="m">GPIO 27</td></tr>
+          <tr><td class="m">7, 8</td><td class="m">DIO2, DIO3</td><td>—</td><td><span class="tag tnc">n/c</span></td></tr>
+          <tr><td class="m">1</td><td class="m">ANT</td><td>—</td><td>868 MHz antenna</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h3>5 · Power</h3>
+      <div class="scroll"><table>
+        <thead><tr><th>Board</th><th>Power from</th><th>Feeds</th></tr></thead>
+        <tbody>
+          <tr><td>ESP32-S3</td><td>USB-C (power bank or laptop)</td><td>Camera on its 3V3</td></tr>
+          <tr><td>ESP32-C6</td><td>USB-C (power bank or laptop)</td><td>Radar + GPS on 5V; mic + SX1262 #1 on 3V3</td></tr>
+          <tr><td>Raspberry Pi 4</td><td>USB-C, 5 V 3 A</td><td>SX1262 #2 on header pin 1</td></tr>
+        </tbody>
+      </table></div>
+      <div class="sub">All grounds on each board are joined. The S3 and C6 need no wires between them.</div>
+    </div>
+
+    <div class="card">
+      <h3>6 · Pins left free</h3>
+      <div class="scroll"><table>
+        <thead><tr><th>Board</th><th>Used</th><th>Avoided</th></tr></thead>
+        <tbody>
+          <tr><td>ESP32-C6</td><td class="m">0 1 2 3 5 6 7 10 11 18 19 20 21 22 23</td><td class="m">8 9 15 (boot) · 12 13 (USB) · 16 17 (UART bridge) · 4 spare</td></tr>
+          <tr><td>ESP32-S3</td><td class="m">4–13 15–18</td><td class="m">35–37 (PSRAM) · 0 3 45 46 (boot) · 19 20 (USB)</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+  </div>
+</section>
+
+<section class="order" aria-labelledby="ord">
+  <h2 id="ord">Wiring order</h2>
+  <ol>
+    <li>Plug the ESP32-C6 into the laptop on its USB port so the board can be identified.</li>
+    <li>Wire the GPS to the C6 and test it, then the radar, then the mic, one at a time.</li>
+    <li>Solder both SX1262 modules to breakouts, fit the antennas, then wire #1 to the C6 and #2 to the Pi.</li>
+    <li>Send the first LoRa test message from the C6 to the Pi.</li>
+    <li>Fix and re-test the camera on the ESP32-S3 (colour-bar test).</li>
+  </ol>
+</section>
+
+<footer>C6 pins assume an ESP32-C6-DevKitC-1 and will be checked when the board is plugged in. Source of truth in the repo: docs/hardware/wiring-v2.md.</footer>
+</div>
