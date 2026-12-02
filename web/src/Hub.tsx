@@ -7,8 +7,8 @@ export type LoraMessage = {
   gps: { fix: boolean; lat: number | null; lon: number | null; satellites: number; quality: number; time_unix: number | null };
   radar: { state: string; presence: boolean; moving_cm: number; still_cm: number } | null;
   mic: { dbfs: number; voice: boolean; knock: boolean } | null;
-  devices: { count: number; new: number; rssi_max_dbm: number; types: string[] } | null;
-  battery_mv: number | null; errors: number;
+  devices: { count: number; range?: string; learning_background?: boolean; new: number; rssi_max_dbm: number; types: string[] } | null;
+  battery_mv: number | null; errors: number; last_restart?: string; ble_failed?: boolean;
 };
 export type LoraState = {
   status: string; receive_age_ms: number | null; message: LoraMessage | null; rssi_dbm: number | null; snr_db: number | null;
@@ -133,7 +133,7 @@ export function DevicesPanel({ samples, message }: { samples: Sample[]; message:
   const spark = history.map(s => `${(300 - (now - s.t) / KEEP_MS * 300).toFixed(1)},${(36 - s.devices! / maxCount * 32).toFixed(1)}`).join(' ');
   return <div className="devices">
     <svg viewBox="0 0 220 220" className="dev-rings" role="img"
-      aria-label={d ? `${d.count} devices nearby; strongest signal ${d.rssi_max_dbm} dBm` : 'No device data'}>
+      aria-label={d ? `${d.range ?? d.count} devices near the node; strongest signal ${d.rssi_max_dbm} dBm` : 'No device data'}>
       {[0.33, 0.66, 1].map(f => <circle key={f} cx={CX} cy={CY} r={R * f} className="ring" />)}
       <text x={CX} y={CY - R * 0.33 + 12} className="axis mid">strong</text>
       <text x={CX} y={CY - R + 12} className="axis mid">weak</text>
@@ -142,17 +142,20 @@ export function DevicesPanel({ samples, message }: { samples: Sample[]; message:
         <circle r="10" className={`dev-ping ${recentNew ? 'on' : ''}`} /><circle r="6" className="dev-dot" /></g>}
     </svg>
     <div className="dev-side">
-      <b className="big">{d ? d.count : '—'}<small> nearby</small></b>
+      <b className="big">{d ? d.range ?? d.count : '—'}<small> devices near the node · not people</small></b>
+      {d?.learning_background && <span className="chip warn pulse">Learning background devices (30 s) · keep the scene empty</span>}
       {recentNew && <span className="chip ok pulse">New device</span>}
       <div className="type-chips">{d && d.types.length ? d.types.map(t => <span key={t} className="chip">{TYPE_LABEL[t] ?? t}</span>)
         : <span className="muted">no types yet</span>}</div>
       <div className="kv"><span>Strongest signal</span><b>{d && d.count ? `${d.rssi_max_dbm} dBm` : '—'}</b></div>
       <svg viewBox="0 0 300 40" className="dev-spark" role="img" aria-label="Device count over 2 minutes">
         {spark && <polyline points={spark} className="level" />}</svg>
-      <span className="muted small">count over the last 2 minutes</span>
+      <span className="muted small">approximate count over the last 2 minutes</span>
     </div>
-    <p className="note wide">The C6 sends only counts, types and the strongest signal (addresses are hashed on the device and never sent),
-      so the dot marks the strongest device only. Distance from signal strength is a rough guess; phones change addresses, so counts are approximate.</p>
+    <p className="note wide">Counts only devices with a signal of about −70 dBm or stronger (roughly 2–5 m indoors; a rough guess), and
+      ignores devices learned as background in the 30 s after the C6 starts or after its BOOT button is pressed (scene empty).
+      Phones change addresses, so the count is shown as a range and background phones can come back after about 15 min.
+      Only counts, types and the strongest signal are sent; addresses are hashed on the C6 and never leave it.</p>
   </div>;
 }
 
@@ -164,6 +167,8 @@ export function NodeStatus({ message, samples, restarts }: { message: LoraMessag
     <div className="kv"><span>Node</span><b>{message ? `#${message.node_id} · message ${message.seq}` : '—'}</b></div>
     <div className="kv"><span>Running for</span><b>{message ? `≈ ${Math.floor(message.seq / 60)} min ${message.seq % 60} s` : '—'}</b></div>
     <div className="kv"><span>Restarts seen</span><b className={restarts ? 'warn-text' : ''}>{restarts}{down ? ` · ${down} s without link (2 min)` : ''}</b></div>
+    <div className="kv"><span>Last start</span><b className={/crash|watchdog|brownout|glitch|lockup/.test(message?.last_restart ?? '') ? 'warn-text' : ''}>
+      {message?.last_restart && message.last_restart !== 'unknown' ? message.last_restart : '—'}{message?.ble_failed ? ' · Bluetooth scan failed' : ''}</b></div>
     <div className="kv"><span>GPS</span><b>{!g ? '—' : g.fix ? `${g.lat?.toFixed(5)}, ${g.lon?.toFixed(5)}` : 'No fix (normal indoors)'}</b></div>
     <div className="kv"><span>Satellites</span><b>{g ? g.satellites : '—'}</b></div>
     <div className="kv"><span>Battery</span><b>{message?.battery_mv ? `${(message.battery_mv / 1000).toFixed(2)} V` : 'not measured'}</b></div>

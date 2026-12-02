@@ -7,11 +7,13 @@
 #include <SPI.h>
 #include <ESP_I2S.h>
 #include <math.h>
+#include <esp_system.h>
+#include <esp_task_wdt.h>
 #include "ares_lora_msg.h"
 #include "mic_events.h"
 #include "devices.h"
 
-#define HUB_FIRMWARE "ares-hub-0.5"
+#define HUB_FIRMWARE "ares-hub-0.7"
 #define NODE_ID      1
 #define TX_POWER_DBM 14  // set by the PA config in loraConfigure()
 #define SEND_EVERY_MS 1000
@@ -34,6 +36,7 @@
 #define RADAR_RX 0
 #define RADAR_TX 5
 #define GPS_RX   1
+#define BOOT_BUTTON 9  // C6 board's BOOT button: press = learn background devices again (scene must be empty)
 
 I2SClass i2s;
 static bool mic_ok = false, lora_ok = false;
@@ -242,6 +245,7 @@ static void radarSurvey(uint32_t ms) {
         max_m[g] = max(max_m[g], eng.moving[g]); max_s[g] = max(max_s[g], eng.still[g]);
       }
     }
+    esp_task_wdt_reset();  // the survey blocks the loop for 20 s, longer than the watchdog
     delay(2);
   }
   radarConfigMode(true); radarCommand(0x0063, nullptr, 0, ack, sizeof(ack)); radarConfigMode(false);
@@ -341,12 +345,18 @@ static void micRead() {
 static uint16_t seq = 0;
 static uint32_t last_send = 0, sent_ok = 0, sent_fail = 0;
 static bool last_presence = false;
+// errors byte: low 4 bits = why the C6 last restarted (esp_reset_reason_t: 1 power-on, 3 software, 4 crash,
+// 5/6/7 watchdog, 9 brownout, ...); 0x10 = BLE scan did not start; 0x20 = learning background devices (count is 0).
+// Decoded in ground_station/ares/lora_message.py.
+static uint8_t boot_errors = 0;
 static const uint32_t MIN_GAP_MS = 300;  // events may send early, but never closer than this (83 ms on air)
 
 void setup() {
   Serial.begin(115200);
   delay(2000);  // give the USB console time to attach
   Serial.printf("\n=== %s (node %d) ===\n", HUB_FIRMWARE, NODE_ID);
+  boot_errors = (uint8_t)esp_reset_reason() & 0x0F;
+  Serial.printf("Last restart reason: %u (1 power-on, 3 software, 4 crash, 5-7 watchdog, 9 brownout)\n", boot_errors);
   Serial.printf("[%s] LoRa message v1 self-test (38-byte golden message)\n", aresLoraGoldenOk() ? "PASS" : "FAIL");
   lora_ok = checkLora();
   if (lora_ok) loraConfigure();
@@ -356,17 +366,33 @@ void setup() {
   i2s.setPins(MIC_SCK, MIC_WS, -1, MIC_SD);
   mic_ok = i2s.begin(I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT);
   Serial.printf("[%s] Mic I2S started\n", mic_ok ? "PASS" : "FAIL");
-  devicesBegin();
-  Serial.println("[PASS] Device scan started (BLE passive + Wi-Fi probes on ch 1/6/11, hashed)");
-  Serial.printf("Sending every %d ms (sooner on events) at 866.0 MHz SF7, %d dBm\n", SEND_EVERY_MS, TX_POWER_DBM);
+  pinMode(BOOT_BUTTON, INPUT_PULLUP);
+  bool ble_ok = devicesBegin();  // also starts 30 s of background learning
+  if (!ble_ok) boot_errors |= 0x10;
+  Serial.printf("[%s] Device scan started (BLE passive + Wi-Fi probes on ch 1/6/11, hashed)\n", ble_ok ? "PASS" : "FAIL");
+  // Watchdog on the loop: if it stops for 5 s the C6 restarts (reason 6) instead of freezing until someone presses RST.
+  enableLoopWDT();
+  Serial.printf("Sending every %d ms (sooner on events) at 866.0 MHz SF7, %d dBm; loop watchdog on\n", SEND_EVERY_MS, TX_POWER_DBM);
 }
 
 void loop() {
-  if (Serial.available()) {  // diagnostics over the USB console: p = print radar config, s = 20 s empty-room survey
+  if (Serial.available()) {  // USB console: p = print radar config, s = 20 s empty-room survey, b = learn background devices
     char c = Serial.read();
     if (c == 'p') radarPrintConfig();
     if (c == 's') radarSurvey(20000);
+    if (c == 'b') devicesLearnBackground();
   }
+  static bool button_was_up = true;
+  bool button_up = digitalRead(BOOT_BUTTON);
+  if (button_was_up && !button_up) {
+    devicesLearnBackground();
+    Serial.println("[DEVICES] BOOT pressed: learning background devices for 30 s, keep the scene empty");
+  }
+  button_was_up = button_up;
+  static bool was_learning = true;
+  if (was_learning && !devicesLearning())
+    Serial.printf("[DEVICES] background learned: %d devices will be ignored\n", devicesBackgroundCount());
+  was_learning = devicesLearning();
   while (Serial0.available()) gpsByte(Serial0.read());
   while (Serial1.available()) radarByte(Serial1.read());
   if (mic_ok) micRead();
@@ -406,6 +432,7 @@ void loop() {
   m.devices_new = dev.fresh;
   m.device_types = dev.types;
   m.device_rssi_max = dev.rssi_max;
+  m.errors = boot_errors | (devicesLearning() ? 0x20 : 0);
   aresLoraFinish(&m);
 
   uint32_t airtime = lora_ok ? loraSend(m) : 0;

@@ -32,7 +32,8 @@ The laptop is for development and is the fallback ground station. Two detection 
 - LoRa receiver: SX1262 #2 on SPI0 (CE0) + GPIO 22/23/24/25/27 (verified with `python3 ~/ares/ground_station/deploy/sx1262_check.py`). Runs as service `ares-lora` (system Python, receive-only, 866.0 MHz SF7/125 kHz CR4/5, sync 0x1424) and posts packets to the backend. Fake sender for testing: `python -m ares.lora_fixture` (node 250, never real data). Stop `ares-lora` before running `sx1262_check.py`.
 - Code lives in `~/ares` on the Pi (deployed from this repo, not edited there). Deploy: `git archive HEAD ground_station | ssh pi@pi.local "tar -x -C ~/ares"`.
 - Backend runs as systemd service `ares` (starts on boot): `sudo systemctl restart ares`, logs `journalctl -u ares -f`. Settings (`ARES_CAMERA_URL`, `ARES_RADAR_ADDRESS`, ...) in `~/ares/ares.env`. Dashboard: http://pi.local:8000.
-- Deploy dashboard: `cd web; npm run build; tar -cf - dist | ssh pi@pi.local "rm -rf ~/ares/web/dist; tar -x -C ~/ares/web"`.
+- Deploy dashboard: `cd web; npm run build; tar -cf - dist | ssh pi@pi.local "rm -rf ~/ares/web/dist; tar -x -C ~/ares/web && sudo systemctl restart ares"`. Run it from Git Bash, not PowerShell 5.1 (PowerShell corrupts binary pipes, and a failed tar leaves `dist` deleted). Restart the backend only after `dist` is in place, or it serves "Frontend build pending".
+- C6 nearby devices (fw 0.7): counts only devices at −70 dBm or stronger, and ignores devices learned as background in the 30 s after boot, after a BOOT-button press, or after `b` on the console. Keep the scene empty (team phones away) while it learns.
 - Python 3.12 venv at `~/ares/.venv`, made with `uv` (`~/.local/bin/uv`). Tests: `cd ~/ares/ground_station && ../.venv/bin/python -m pytest tests -q`.
 
 ## Repo layout

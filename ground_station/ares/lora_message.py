@@ -21,12 +21,13 @@ One definition shared with firmware/ares_sensor_hub/ares_lora_msg.h; both sides 
   26   still_energy     u8    0-100
   27   mic_dbfs         i8    loudness in dBFS (-127..0)
   28   mic_events       u8    bit0 voice, bit1 knock (since the last message)
-  29   devices          u8    distinct nearby devices in the last window
+  29   devices          u8    distinct devices within about -70 dBm in the last window, background ignored (fw 0.7+)
   30   devices_new      u8    devices first seen since the last message
   31   device_types     u8    bit0 phone, bit1 watch/band, bit2 find-my beacon, bit3 other
   32   device_rssi_max  i8    strongest device signal (dBm)
   33   battery_mv       u16
-  35   errors           u8    firmware error bits
+  35   errors           u8    bits 0-3: why the C6 last restarted (RESET_REASONS); bit 4: BLE scan did not start;
+                              bit 5: learning background devices (fw 0.7+, count is 0 meanwhile)
   36   crc16            u16   CRC-16/CCITT-FALSE over bytes 0-35
 """
 
@@ -43,6 +44,17 @@ FLAGS = {"event": 0x01, "gps_fix": 0x02, "radar_ok": 0x04, "mic_ok": 0x08, "devi
 RADAR_STATES = {0: "NONE", 1: "MOVING", 2: "STILL", 3: "MOVING_AND_STILL"}
 MIC_EVENTS = {"voice": 0x01, "knock": 0x02}
 DEVICE_TYPES = {"phone": 0x01, "watch": 0x02, "find_my_beacon": 0x04, "other": 0x08}
+
+
+def device_range(count: int) -> str:
+    """Counts are approximate (phones rotate addresses), so they are shown as ranges, not exact numbers."""
+    return "none" if count == 0 else "1" if count == 1 else "2–5" if count <= 5 else "6–20" if count <= 20 else "20+"
+
+
+# esp_reset_reason_t, sent by the C6 (fw 0.6+) in the low 4 bits of `errors`; 0 from older firmware
+RESET_REASONS = {0: "unknown", 1: "power-on", 2: "reset pin", 3: "software", 4: "crash", 5: "watchdog (interrupt)",
+                 6: "watchdog (loop stuck)", 7: "watchdog", 8: "deep sleep", 9: "brownout (power dip)", 11: "USB",
+                 12: "JTAG", 13: "eFuse", 14: "power glitch", 15: "CPU lockup"}
 assert _BODY.size + _CRC.size == SIZE
 
 
@@ -84,9 +96,11 @@ def decode(packet: bytes) -> dict:
         "mic": None if not flag("mic_ok") else {
             "dbfs": raw["mic_dbfs"], **{name: bool(raw["mic_events"] & bit) for name, bit in MIC_EVENTS.items()}},
         "devices": None if not flag("devices_ok") else {
-            "count": raw["devices"], "new": raw["devices_new"], "rssi_max_dbm": raw["device_rssi_max"],
+            "count": raw["devices"], "range": device_range(raw["devices"]), "new": raw["devices_new"],
+            "rssi_max_dbm": raw["device_rssi_max"], "learning_background": bool(raw["errors"] & 0x20),
             "types": [name for name, bit in DEVICE_TYPES.items() if raw["device_types"] & bit]},
         "battery_mv": raw["battery_mv"] or None, "errors": raw["errors"],
+        "last_restart": RESET_REASONS.get(raw["errors"] & 0x0F, "unknown"), "ble_failed": bool(raw["errors"] & 0x10),
     }
 
 

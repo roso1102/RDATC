@@ -9,6 +9,8 @@ change it. Built from the fusion result plus sensor details; recorded with every
   profile: str (label)
 """
 
+from .lora_message import device_range
+
 LABELS = {"camera": "Camera", "radar": "Radar", "sound": "Sound", "devices": "Nearby devices"}
 
 
@@ -54,7 +56,9 @@ def _detail(name: str, part: dict, details: dict) -> str:
         devices = details.get("devices") or {}
         if not part["evidence"]:
             return "no device close by (adds nothing)"
-        return f"{devices.get('count')} seen, closest {devices.get('rssi')} dBm (a phone is not proof of a person)"
+        count = devices.get("count")
+        seen = f"{device_range(count)} near the node" if count is not None else "seen"
+        return f"{seen}, closest {devices.get('rssi')} dBm (a phone is not proof of a person)"
     return ""
 
 

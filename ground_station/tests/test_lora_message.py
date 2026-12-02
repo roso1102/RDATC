@@ -29,6 +29,20 @@ class LoraMessageTests(unittest.TestCase):
         self.assertIsNone(message["gps"]["lat"])  # coordinates without a fix are not trusted
         self.assertIsNone(message["gps"]["time_unix"])
 
+    def test_errors_byte_carries_restart_reason_and_ble_failure(self):
+        message = lm.decode(lm.encode(seq=1, errors=0x19))  # brownout restart + BLE scan failed
+        self.assertEqual(message["last_restart"], "brownout (power dip)")
+        self.assertTrue(message["ble_failed"])
+        self.assertEqual(lm.decode(lm.encode(seq=1))["last_restart"], "unknown")  # fw 0.5 and older send 0
+
+    def test_device_count_is_shown_as_a_range_and_learning_is_flagged(self):
+        self.assertEqual([lm.device_range(n) for n in (0, 1, 2, 5, 6, 20, 21, 255)],
+                         ["none", "1", "2–5", "2–5", "6–20", "6–20", "20+", "20+"])
+        message = lm.decode(lm.encode(seq=1, flags=0x10, devices=7, errors=0x21))
+        self.assertEqual(message["devices"]["range"], "6–20")
+        self.assertTrue(message["devices"]["learning_background"])
+        self.assertEqual(message["last_restart"], "power-on")
+
     def test_corrupt_or_foreign_packets_are_rejected(self):
         packet = bytearray(lm.encode(**lm.GOLDEN_FIELDS))
         for bad, reason in ((bytes(packet[:-1]), "38 bytes"),

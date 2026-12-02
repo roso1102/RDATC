@@ -5,12 +5,17 @@
 #include <stdint.h>
 
 struct DeviceSummary {
-  uint8_t count;     // distinct devices seen in the last window, above the RSSI floor
+  uint8_t count;     // distinct devices seen in the last window, above the RSSI floor, not background
   uint8_t fresh;     // first seen since the last summary
   uint8_t types;     // ARES_DEV_* bits
   int8_t rssi_max;   // strongest signal (dBm), 0 if none
 };
 
-void devicesBegin();          // starts BLE scanning and Wi-Fi probe listening
+bool devicesBegin();          // starts BLE scanning and Wi-Fi probe listening; false if the BLE scan did not start
 void devicesLoop();           // call often: hops Wi-Fi channels, drains captured probes
 DeviceSummary devicesTake();  // summary since the last call (also forgets old entries)
+// Background learning (30 s, also at boot): every device heard is remembered and ignored afterwards, so team laptops,
+// the Pi, TVs and beacons stop counting. Keep the scene empty while it runs. Phones that change address come back.
+void devicesLearnBackground();
+bool devicesLearning();
+int devicesBackgroundCount();

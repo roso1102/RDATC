@@ -2,21 +2,26 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
-#include <BLEDevice.h>
-#include <BLEScan.h>
-#include <BLEAdvertisedDevice.h>
+#include <BLEDevice.h>      // only to start the NimBLE host; scanning calls NimBLE directly (below)
+#include <host/ble_gap.h>
 #include "mbedtls/sha256.h"
 #include "ares_lora_msg.h"
 
 static const uint32_t WINDOW_MS = 15000;   // a device counts if seen in the last 15 s
-static const int RSSI_FLOOR_DBM = -85;     // ignore very distant devices
+static const int RSSI_FLOOR_DBM = -70;     // count only devices near the node (roughly 2-5 m indoors; rough)
+static const int LEARN_FLOOR_DBM = -85;    // background learning also takes weaker ones, so they cannot drift in later
+static const uint32_t LEARN_MS = 30000;    // background learning after boot or a BOOT-button press
 static const uint32_t HOP_MS = 250;        // Wi-Fi channel dwell
 static const uint8_t CHANNELS[] = {1, 6, 11};
 static const int MAX_DEVICES = 64;
+static const int MAX_BACKGROUND = 128;     // shortcut: devices beyond this during learning still count; raise if needed
 
 struct Entry { uint32_t hash, last_ms; int8_t rssi; uint8_t type; bool reported; };
 static Entry table[MAX_DEVICES];
 static int used = 0;
+static uint32_t background[MAX_BACKGROUND];  // hashes heard while the scene was empty: ignored until the next learning
+static int background_used = 0;
+static uint32_t learn_until = 0;
 static uint8_t salt[16];
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -30,9 +35,18 @@ static uint32_t hashAddress(const uint8_t *mac) {
 
 // Called from the BLE and Wi-Fi tasks: keep it short.
 static void seen(const uint8_t *mac, int rssi, uint8_t type) {
-  if (rssi < RSSI_FLOOR_DBM) return;
-  uint32_t h = hashAddress(mac), now = millis();
+  uint32_t now = millis();
+  bool learning = (int32_t)(learn_until - now) > 0;
+  if (rssi < (learning ? LEARN_FLOOR_DBM : RSSI_FLOOR_DBM)) return;
+  uint32_t h = hashAddress(mac);
   portENTER_CRITICAL(&lock);
+  for (int i = 0; i < background_used; i++)
+    if (background[i] == h) { portEXIT_CRITICAL(&lock); return; }
+  if (learning) {
+    if (background_used < MAX_BACKGROUND) background[background_used++] = h;
+    portEXIT_CRITICAL(&lock);
+    return;
+  }
   int slot = -1, oldest = 0;
   for (int i = 0; i < used; i++) {
     if (table[i].hash == h) { slot = i; break; }
@@ -50,35 +64,45 @@ static void seen(const uint8_t *mac, int rssi, uint8_t type) {
 }
 
 // ---------- BLE ----------
-static uint8_t classify(BLEAdvertisedDevice &d) {
-  if (d.haveManufacturerData()) {
-    String m = d.getManufacturerData();
-    if (m.length() >= 3) {
-      uint16_t company = (uint8_t)m[0] | ((uint8_t)m[1] << 8);
-      uint8_t kind = (uint8_t)m[2];
-      if (company == 0x004C) {                      // Apple
-        if (kind == 0x12) return ARES_DEV_FIND_MY;    // Find My (also sent by powered-off iPhones)
-        if (kind == 0x10 || kind == 0x0C || kind == 0x0F) return ARES_DEV_PHONE;
-      }
-      if (company == 0x0075) return ARES_DEV_PHONE; // Samsung (phone or watch)
+// Scans through NimBLE directly. The Arduino BLEScan class keeps its own list of every advertiser; clearing it from
+// the loop task while the BLE task was adding to it corrupted memory (fw 0.5 reboots and a freeze on 2026-12-03).
+// Here nothing is stored per advertiser: each advert is classified from its raw bytes and hashed straight away.
+static uint8_t classify(const uint8_t *ad, uint8_t len) {
+  uint8_t type = ARES_DEV_OTHER;
+  for (int i = 0; i + 1 < len; ) {                   // AD structures: [length][type][data...]
+    uint8_t n = ad[i], t = ad[i + 1];
+    if (n == 0 || i + 1 + n > len) break;
+    const uint8_t *d = ad + i + 2;
+    int dn = n - 1;
+    if (t == 0xFF && dn >= 3) {                      // manufacturer data: company (LE16), then kind
+      uint16_t company = d[0] | (d[1] << 8);
+      if (company == 0x004C && d[2] == 0x12) return ARES_DEV_FIND_MY;  // Apple Find My (also powered-off iPhones)
+      if (company == 0x004C && (d[2] == 0x10 || d[2] == 0x0C || d[2] == 0x0F)) type = ARES_DEV_PHONE;
+      if (company == 0x0075) type = ARES_DEV_PHONE;  // Samsung (phone or watch)
+    } else if (t == 0x16 && dn >= 3 && d[0] == 0xAA && d[1] == 0xFE && (d[2] == 0x40 || d[2] == 0x41)) {
+      return ARES_DEV_FIND_MY;                       // Google Find My Device network (service data 0xFEAA)
+    } else if (t == 0x19 && dn >= 2 && ((d[0] | (d[1] << 8)) >> 6) == 3 && type == ARES_DEV_OTHER) {
+      type = ARES_DEV_WATCH;                         // appearance category "watch"
     }
+    i += 1 + n;
   }
-  if (d.haveServiceData()) {
-    BLEUUID uuid = d.getServiceDataUUID();
-    String data = d.getServiceData();
-    if (uuid.equals(BLEUUID((uint16_t)0xFEAA)) && data.length() && ((uint8_t)data[0] == 0x40 || (uint8_t)data[0] == 0x41))
-      return ARES_DEV_FIND_MY;                      // Google Find My Device network
-  }
-  if (d.haveAppearance() && (d.getAppearance() >> 6) == 3) return ARES_DEV_WATCH;  // appearance category "watch"
-  return ARES_DEV_OTHER;
+  return type;
 }
 
-class ScanCallbacks : public BLEAdvertisedDeviceCallbacks {
-  void onResult(BLEAdvertisedDevice d) override {
-    BLEAddress address = d.getAddress();  // keep it alive while its bytes are hashed
-    seen(address.getNative(), d.getRSSI(), classify(d));
-  }
-};
+static int onGap(struct ble_gap_event *event, void *) {
+  if (event->type == BLE_GAP_EVENT_DISC)
+    seen(event->disc.addr.val, event->disc.rssi, classify(event->disc.data, event->disc.length_data));
+  return 0;
+}
+
+static bool bleScanStart() {
+  struct ble_gap_disc_params params = {};
+  params.itvl = 160;             // 100 ms
+  params.window = 80;            // 50% of the radio time, leaves room for Wi-Fi
+  params.passive = 1;            // we never send scan requests
+  params.filter_duplicates = 0;  // repeats keep devices fresh
+  return ble_gap_disc(BLE_OWN_ADDR_PUBLIC, BLE_HS_FOREVER, &params, onGap, nullptr) == 0;
+}
 
 // ---------- Wi-Fi probe requests ----------
 static void onPacket(void *buf, wifi_promiscuous_pkt_type_t type) {
@@ -90,9 +114,8 @@ static void onPacket(void *buf, wifi_promiscuous_pkt_type_t type) {
 
 static uint32_t last_hop = 0;
 static uint8_t hop = 0;
-static BLEScan *scan = nullptr;
 
-void devicesBegin() {
+bool devicesBegin() {
   esp_fill_random(salt, sizeof(salt));  // new salt every boot: hashes cannot be linked across sessions
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
@@ -102,14 +125,21 @@ void devicesBegin() {
   esp_wifi_set_promiscuous(true);
   esp_wifi_set_channel(CHANNELS[0], WIFI_SECOND_CHAN_NONE);
 
+  devicesLearnBackground();
   BLEDevice::init("");
-  scan = BLEDevice::getScan();
-  scan->setAdvertisedDeviceCallbacks(new ScanCallbacks(), true);
-  scan->setActiveScan(false);  // passive: we never send scan requests
-  scan->setInterval(160);
-  scan->setWindow(80);         // 50% of the radio time, leaves room for Wi-Fi
-  scan->start(0, nullptr, false);
+  return bleScanStart();
 }
+
+void devicesLearnBackground() {
+  portENTER_CRITICAL(&lock);
+  background_used = 0;
+  used = 0;
+  learn_until = millis() + LEARN_MS;
+  portEXIT_CRITICAL(&lock);
+}
+
+bool devicesLearning() { return (int32_t)(learn_until - millis()) > 0; }
+int devicesBackgroundCount() { return background_used; }
 
 void devicesLoop() {
   if (millis() - last_hop >= HOP_MS) {
@@ -132,6 +162,5 @@ DeviceSummary devicesTake() {
     i++;
   }
   portEXIT_CRITICAL(&lock);
-  if (scan) scan->clearResults();  // the BLE library also keeps a copy; free it
   return s;
 }
