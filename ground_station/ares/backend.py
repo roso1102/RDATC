@@ -4,6 +4,7 @@ import asyncio
 from collections import deque
 from dataclasses import dataclass
 from io import BytesIO
+import logging
 import os
 from pathlib import Path
 import time
@@ -19,6 +20,8 @@ from .fusion import (VIEW_MODE_RULES, VIEW_MODE_THRESHOLDS, FusionEngine, camera
                      radar_evidence, sound_boost, SOUND_FADE_S)
 from .radar_ble import find_radar, receive_reports
 from .recording import Recorder, utc_now
+
+log = logging.getLogger("ares")
 
 # Prior weights per operator-selected condition. Disaster priors and their reasoning/citations are
 # in docs/RESULTS_GUIDE.md section 4; none is calibrated on ARES data. IR was removed from the project
@@ -157,7 +160,7 @@ class Hub:
         self.view_mode = "front"
         self.mount = "front_rig"  # Radar range gates mean different things per mount; keep rates per mount.
         self.profile_command_id = 0  # Bumped by profile and view-mode changes; stale fusion results are withdrawn.
-        self.recent_frames = deque(maxlen=3)  # (best person score, motion) of the latest detected frames
+        self.recent_frames = deque(maxlen=3)  # (best person score, motion, frame received_mono) of the latest frames
         self.motion = MotionDetector()
         self.camera_state = "NOT_CONFIGURED" if not settings.camera_url else "CONNECTING"
         self.camera_error = None
@@ -399,16 +402,21 @@ class Hub:
 
     async def fusion_worker(self):
         while True:
-            previous = self.fusion["decision"] if self.fusion else None
-            result = self.fuse_once()
-            if result["decision"] != previous:
-                await asyncio.to_thread(self.recorder.record, "fusion_decision", result)
+            try:
+                previous = self.fusion["decision"] if self.fusion else None
+                result = self.fuse_once()
+                if result["decision"] != previous:
+                    await asyncio.to_thread(self.recorder.record, "fusion_decision", result)
+            except Exception:
+                log.exception("fusion update failed")  # keep the loop alive; the next tick retries
             await asyncio.sleep(self.settings.fusion_interval_s)
 
     def fuse_once(self):
         state = self.snapshot()
         detection, radar = state["detection"], state["radar"]
-        scores = [frame_score(score, motion, self.view_mode) for score, motion in self.recent_frames]
+        oldest = time.monotonic() - self.settings.camera_stale_s  # scores from before a camera gap do not count
+        scores = [frame_score(score, motion, self.view_mode) for score, motion, at in self.recent_frames
+                  if at >= oldest]
         lora_radar = (state["lora"]["message"] or {}).get("radar") if state["lora"]["status"] == "RECEIVING" else None
         radar_source = "BLE" if radar["available"] else "LORA" if lora_radar else None
         evidence = {"camera": camera_evidence(detection, scores, self.view_mode),
@@ -497,7 +505,9 @@ class Hub:
             raise
         except Exception as error:
             if generation == self.camera_generation:
-                self.camera_state = "ERROR"
+                # One failed fetch must not hide a frame that is still fresh (it made the decision flicker).
+                fresh = self.frame and time.monotonic() - self.frame["received_mono"] <= self.settings.camera_stale_s
+                self.camera_state = "READY" if fresh else "ERROR"
                 self.camera_error = f"Camera acquisition failed ({type(error).__name__})"
 
     async def detector_worker(self):
@@ -536,12 +546,18 @@ class Hub:
                       "score_threshold": self.detector.score_threshold, **result}
             self.detection = {**record, "frame_received_mono": frame["received_mono"]}
             self.recent_frames.append((max((person["score"] for person in result["detections"]), default=0.0),
-                                       record["motion"]))
-            await asyncio.to_thread(self.recorder.record, "person_detection", record)
+                                       record["motion"], frame["received_mono"]))
+            try:
+                await asyncio.to_thread(self.recorder.record, "person_detection", record)
+            except Exception:
+                log.exception("recording a detection failed")
 
     async def telemetry_worker(self):
         while True:
-            await asyncio.to_thread(self.recorder.record, "telemetry", self.snapshot())
+            try:
+                await asyncio.to_thread(self.recorder.record, "telemetry", self.snapshot())
+            except Exception:
+                log.exception("telemetry update failed")
             await asyncio.sleep(self.settings.telemetry_interval_s)
 
     def radar_report(self, generation, record):

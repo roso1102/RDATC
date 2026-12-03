@@ -6,7 +6,23 @@ nothing here is a study result: the study protocol (PLAN.md step 5.1) is not fro
 tests. Laptop timings are labelled as laptop and are never used as Pi timings.
 
 Source records: `docs/validation/*-2026-12-02.md`, `docs/results/pilot-trial-2026-10-31.md`, the Pi service
-logs (`journalctl -u ares-lora`) and the C6 console logs of 3 December.
+logs (`journalctl -u ares-lora`) and the C6 console logs of 3 December. Figures 1 (data flow) and 3 (device-count
+drift) are drawn in the shared doc version of this report.
+
+## Key results
+
+| Measure | Result | Conditions | Section |
+|---|---|---|---|
+| Camera frame rate at the Pi | **4.42 fps** (30 s run); **4.97 fps** (14-min run) | up from 1.25 fps before camera tuning | 3 |
+| Person detection on the Pi 4 (YOLOX-Nano) | **135 ms** median, 234 ms p95 | detector alone, n = 200 | 2 |
+| On-device person model (S3) | **9.99 runs/s**, 58–76 ms per inference | model on its own core | 4 |
+| LoRa delivery | **179/179 (100%)** bench; 98.7% over 14 min | 38-byte message, 83 ms on air, SF7 | 5 |
+| LoRa at about 5 m | 57/60 (95.0%), −78 dBm mean | before the radio fixes; not yet retested | 5 |
+| Knock and voice | **3/3 knocks, 3/3 "help", 0 false events** | one person, 1 m, quiet room | 6.1 |
+| Nearby devices | **15–33 → 0–2** after background filtering | drifts to 4–10 within 20 min | 6.2 |
+| Empty scene | camera **0/391** frames; fused "no person" **98.1%** | 90 s, one easy scene | 7 |
+| Sensor hub uptime | **29 min, 0 restarts** (fw 0.7), against about one restart every 6 min (fw 0.5) | console logged | 8 |
+| Fusion in the earlier pilot | **F1 0.878**, against 0.836 on-device and 0.860 laptop | 31 Oct, previous setup, one participant | 9 |
 
 ## 1. System under test
 
@@ -68,6 +84,12 @@ Image quality: writing the Linux `ov7670` register values (gamma on, gain ceilin
 white balance) removed a strong blue/purple cast and reduced noise. This is a visual comparison only
 (`docs/validation/camera-before-tuning-2026-12-02.jpg`, `camera-after-tuning-2026-12-02.jpg`); no accuracy
 gain is claimed from it.
+
+| Before tuning (fw 0.4, JPEG q80, 18.9 KB) | After tuning (fw 0.5, JPEG q60, 12.4 KB) |
+|---|---|
+| ![Camera frame before register tuning](../validation/camera-before-tuning-2026-12-02.jpg) | ![Camera frame after register tuning](../validation/camera-after-tuning-2026-12-02.jpg) |
+
+**Figure 2 — OV7670 frames at 320×240, same desk, indoor light, not the same framing.** Visual comparison only.
 
 ## 4. On-device person model (ESP32-S3)
 
@@ -134,10 +156,12 @@ only counts, types and the strongest signal go over LoRa.
 | Firmware | Counting rule | Devices reported |
 |---|---|---|
 | 0.4–0.6 | every device at −85 dBm or stronger, seen in the last 15 s | 15–33 (strongest −29 to −38 dBm) |
-| **0.7** | only −70 dBm or stronger; devices heard in the first 30 s after start are background and ignored | **27 learned as background, then 0–2** |
+| **0.7** | only −70 dBm or stronger; devices heard in the first 30 s after start are background and ignored | **27 learned as background; then 0–2 for the first minutes, rising to 4–10 within 10–20 min (median 5, max 15 over 29 min)** |
 
 Team phones were nearby and not in airplane mode in all rows. Phones change their Bluetooth address about
-every 15 minutes, so background phones can return as new devices. The dashboard shows the count as a range
+every 15 minutes, so background phones can return as new devices; the 29-minute run shows this drift, so the background is re-learned (BOOT button) shortly before use.
+Per-minute median count (Figure 3): 1 for the first 3 minutes, 3–6 from 4 to 15 minutes, 9–10 from 16 to 20 minutes
+(peak 10 at 17 min, max 15), then 4–5 to the end. The dashboard shows the count as a range
 ("none", "1", "2–5", "6–20", "20+") and labels it "devices, not people". The planned phone-state test (screen
 on, idle, airplane mode, powered off; PLAN 8.5) is **not done yet**.
 
@@ -168,13 +192,13 @@ in this room; its gate thresholds are still at the values shown in Section 1.
 | C6 sensor hub, fw 0.4 | 14.3 min | 2 restarts (about 11 s silent each) | cause unknown at the time |
 | C6 sensor hub, fw 0.5 | 60 min of Pi logs, 3 Dec | 10 gaps of 10–19 s (consistent with restarts; one confirmed by the message counter restarting), then **1 freeze** that needed a manual reset | see below |
 | C6 sensor hub, fw 0.6 | 10 min, console logged | 0 | short run |
-| C6 sensor hub, fw 0.7 | 30 min, console logged | *result pending* | |
+| C6 sensor hub, fw 0.7 | 29 min, console logged (3 Dec, 00:46–01:15) | 0 restarts, 0 silent periods, 0 failed sends (2,131 messages logged) | |
 
 Root cause found for fw 0.4–0.5 (from the Bluetooth library source): the library kept a list of every device it
 heard, and the main loop cleared that list while the Bluetooth task was adding to it. This can corrupt memory,
 which can cause a restart or a freeze. fw 0.6 reads Bluetooth adverts directly (no shared list), adds a 5 s
 watchdog that turns any future freeze into a restart, and reports the reason for the last restart in every LoRa
-message.
+message. Since then, fw 0.6 and 0.7 ran 10 and 29 logged minutes without a restart; these are short runs, and a multi-hour run is still to do. The 29-minute log ended when the laptop lost both boards' USB connections at once (an external disconnect, not a C6 restart).
 
 ## 9. Earlier pilot (31 October 2026, previous configuration)
 

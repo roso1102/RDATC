@@ -338,3 +338,20 @@ class CameraGenerationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(hub.camera_state, "NOT_CONFIGURED")
         finally:
             await hub.client.aclose()
+
+    async def test_one_failed_fetch_keeps_a_fresh_frame_available(self):
+        responses = [httpx.Response(200, content=jpeg_fixture(), headers={"content-type": "image/jpeg"})]
+        hub = Hub(Settings(camera_url="http://camera.test/capture"))
+        hub.client = httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda _: responses.pop(0) if responses else httpx.Response(500)))
+        try:
+            await hub.fetch_camera()
+            await hub.fetch_camera()  # fails, but the frame from the first fetch is still fresh
+            camera = hub.snapshot()["camera"]
+            self.assertTrue(camera["available"])
+            self.assertIn("failed", camera["error"])
+            hub.frame["received_mono"] -= 10
+            await hub.fetch_camera()
+            self.assertEqual(hub.snapshot()["camera"]["status"], "ERROR")
+        finally:
+            await hub.client.aclose()

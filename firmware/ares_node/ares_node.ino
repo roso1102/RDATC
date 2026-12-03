@@ -26,6 +26,9 @@ static const uint8_t OV7670_TUNING[][2] = {
   {0x6C, 0x0A}, {0x6D, 0x55}, {0x6E, 0x11}, {0x6F, 0x9F},                // simple AWB
   {0x6A, 0x40}, {0x01, 0x40}, {0x02, 0x60},                              // starting G/B/R gains
   {0x3B, 0x12},                                                          // COM11: auto 50/60 Hz, exposure step
+  // COM10: VSYNC negative + PCLK reversed. On 3 Dec the normal edge put HREF and PCLK on the wrong side of each
+  // other: every row arrived one byte off (slanted colour bars). Reversing the edge measured 0 px slant vs 90 px.
+  {0x15, 0x12},
   {0x13, 0xE7},                                                          // AEC + AGC + AWB + banding filter on
 };
 
@@ -61,7 +64,7 @@ static void tuneOv7670(uint8_t addr) {
 #define CAM_PIN_HREF    7
 #define CAM_PIN_PCLK    13
 
-#define ARES_FIRMWARE   "ares-node-0.6"
+#define ARES_FIRMWARE   "ares-node-0.6.1"
 #define EDGE_MODEL      "tflm-person-detect-int8-96"
 #define ARES_HOSTNAME   "ares"  // Reachable as http://ares.local when mDNS resolves.
 
@@ -259,6 +262,29 @@ static esp_err_t colorbar_handler(httpd_req_t *req) {
   return httpd_resp_send(req, body, strlen(body));
 }
 
+// HTTP Handler: /reg?a=15 reads an OV7670 register, /reg?a=15&v=10 writes it (hex). Bench diagnostics only;
+// writes are lost on reboot.
+static esp_err_t reg_handler(httpd_req_t *req) {
+  char query[32] = {0}, a[4] = {0}, v[4] = {0};
+  sensor_t *s = esp_camera_sensor_get();
+  if (!s || httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+      httpd_query_key_value(query, "a", a, sizeof(a)) != ESP_OK) {
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Use /reg?a=15 or /reg?a=15&v=10 (hex)");
+    return ESP_FAIL;
+  }
+  uint8_t reg = strtoul(a, nullptr, 16);
+  int wrote = -1;
+  if (httpd_query_key_value(query, "v", v, sizeof(v)) == ESP_OK) {
+    wrote = SCCB_Write(s->slv_addr, reg, strtoul(v, nullptr, 16));
+    Serial.printf("[CAMERA] reg 0x%02X <- 0x%s (%s)\n", reg, v, wrote == 0 ? "ok" : "failed");
+  }
+  char body[64];
+  snprintf(body, sizeof(body), "{\"reg\":\"0x%02X\",\"value\":\"0x%02X\",\"write\":%s}", reg,
+           SCCB_Read(s->slv_addr, reg), wrote < 0 ? "null" : wrote == 0 ? "\"ok\"" : "\"failed\"");
+  httpd_resp_set_type(req, "application/json");
+  return httpd_resp_send(req, body, strlen(body));
+}
+
 void startCameraServer() {
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.server_port = 80;
@@ -269,8 +295,10 @@ void startCameraServer() {
   httpd_uri_t capture_uri = { .uri = "/capture", .method = HTTP_GET, .handler = capture_handler, .user_ctx = NULL };
   httpd_uri_t health_uri = { .uri = "/health", .method = HTTP_GET, .handler = health_handler, .user_ctx = NULL };
   httpd_uri_t colorbar_uri = { .uri = "/colorbar", .method = HTTP_GET, .handler = colorbar_handler, .user_ctx = NULL };
+  httpd_uri_t reg_uri = { .uri = "/reg", .method = HTTP_GET, .handler = reg_handler, .user_ctx = NULL };
 
   if (httpd_start(&camera_httpd, &config) == ESP_OK) {
+    httpd_register_uri_handler(camera_httpd, &reg_uri);
     httpd_register_uri_handler(camera_httpd, &index_uri);
     httpd_register_uri_handler(camera_httpd, &capture_uri);
     httpd_register_uri_handler(camera_httpd, &health_uri);

@@ -13,7 +13,7 @@
 #include "mic_events.h"
 #include "devices.h"
 
-#define HUB_FIRMWARE "ares-hub-0.7"
+#define HUB_FIRMWARE "ares-hub-0.7.1"
 #define NODE_ID      1
 #define TX_POWER_DBM 14  // set by the PA config in loraConfigure()
 #define SEND_EVERY_MS 1000

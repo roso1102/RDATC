@@ -22,6 +22,12 @@ static int used = 0;
 static uint32_t background[MAX_BACKGROUND];  // hashes heard while the scene was empty: ignored until the next learning
 static int background_used = 0;
 static uint32_t learn_until = 0;
+static volatile bool learning_on = false;  // cleared once the window ends, so millis() wrap (24.8 days) cannot re-enter it
+
+static bool learningNow() {
+  if (learning_on && (int32_t)(learn_until - millis()) <= 0) learning_on = false;
+  return learning_on;
+}
 static uint8_t salt[16];
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -36,7 +42,7 @@ static uint32_t hashAddress(const uint8_t *mac) {
 // Called from the BLE and Wi-Fi tasks: keep it short.
 static void seen(const uint8_t *mac, int rssi, uint8_t type) {
   uint32_t now = millis();
-  bool learning = (int32_t)(learn_until - now) > 0;
+  bool learning = learningNow();
   if (rssi < (learning ? LEARN_FLOOR_DBM : RSSI_FLOOR_DBM)) return;
   uint32_t h = hashAddress(mac);
   portENTER_CRITICAL(&lock);
@@ -89,9 +95,13 @@ static uint8_t classify(const uint8_t *ad, uint8_t len) {
   return type;
 }
 
+static bool bleScanStart();
+
 static int onGap(struct ble_gap_event *event, void *) {
   if (event->type == BLE_GAP_EVENT_DISC)
     seen(event->disc.addr.val, event->disc.rssi, classify(event->disc.data, event->disc.length_data));
+  else if (event->type == BLE_GAP_EVENT_DISC_COMPLETE)
+    bleScanStart();  // the scan runs forever, so this means the stack stopped it; start it again
   return 0;
 }
 
@@ -135,10 +145,11 @@ void devicesLearnBackground() {
   background_used = 0;
   used = 0;
   learn_until = millis() + LEARN_MS;
+  learning_on = true;
   portEXIT_CRITICAL(&lock);
 }
 
-bool devicesLearning() { return (int32_t)(learn_until - millis()) > 0; }
+bool devicesLearning() { return learningNow(); }
 int devicesBackgroundCount() { return background_used; }
 
 void devicesLoop() {
@@ -151,8 +162,8 @@ void devicesLoop() {
 
 DeviceSummary devicesTake() {
   DeviceSummary s = {0, 0, 0, 0};
-  uint32_t now = millis();
   portENTER_CRITICAL(&lock);
+  uint32_t now = millis();  // read inside the lock: a newer last_ms written meanwhile would wrap now - last_ms
   for (int i = 0; i < used; ) {
     if (now - table[i].last_ms > WINDOW_MS) { table[i] = table[--used]; continue; }  // forget old devices
     if (s.count < 255) s.count++;
