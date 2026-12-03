@@ -228,6 +228,29 @@ static void radarPrintConfig() {
   radarConfigMode(false);
 }
 
+// Writes (console only, stored in the radar): 0x0060 max gates + no-one duration, 0x0064 one gate's thresholds.
+// Both take three (u16 word id, u32 value) pairs.
+static bool radarWrite3(uint16_t cmd, uint32_t v0, uint32_t v1, uint32_t v2) {
+  uint8_t data[18], ack[16];
+  const uint32_t v[3] = {v0, v1, v2};
+  for (int i = 0; i < 3; i++) {
+    data[i * 6] = i; data[i * 6 + 1] = 0;
+    for (int b = 0; b < 4; b++) data[i * 6 + 2 + b] = v[i] >> (8 * b);
+  }
+  if (!radarConfigMode(true)) return false;
+  int n = radarCommand(cmd, data, sizeof(data), ack, sizeof(ack));
+  radarConfigMode(false);
+  return n >= 4 && ack[2] == 0 && ack[3] == 0;
+}
+
+static bool radarSetMaxGates(uint8_t moving, uint8_t still, uint16_t no_one_s) {
+  return moving <= 8 && still <= 8 && radarWrite3(0x0060, moving, still, no_one_s);
+}
+
+static bool radarSetGate(uint8_t gate, uint8_t moving, uint8_t still) {
+  return gate <= 8 && moving <= 100 && still <= 100 && radarWrite3(0x0064, gate, moving, still);
+}
+
 // Empty-room survey: engineering mode for `ms`, per-gate max and mean energy. Nobody may be in range.
 static void radarSurvey(uint32_t ms) {
   uint8_t ack[16];
@@ -376,10 +399,18 @@ void setup() {
 }
 
 void loop() {
-  if (Serial.available()) {  // USB console: p = print radar config, s = 20 s empty-room survey, b = learn background devices
+  // USB console: p = print radar config, s = 20 s empty-room survey, b = learn background devices,
+  // g<moving>,<still>,<no-one s> = max gates, t<gate>,<moving>,<still> = one gate's thresholds (lower = more sensitive)
+  if (Serial.available()) {
     char c = Serial.read();
     if (c == 'p') radarPrintConfig();
     if (c == 's') radarSurvey(20000);
+    if (c == 'g' || c == 't') {
+      int a = Serial.parseInt(), b = Serial.parseInt(), d = Serial.parseInt();
+      bool ok = c == 'g' ? radarSetMaxGates(a, b, d) : radarSetGate(a, b, d);
+      Serial.printf("[RADAR SET] %c %d %d %d: %s\n", c, a, b, d, ok ? "ok" : "FAILED");
+      radarPrintConfig();
+    }
     if (c == 'b') devicesLearnBackground();
   }
   static bool button_was_up = true;
